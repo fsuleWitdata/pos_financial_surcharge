@@ -1,6 +1,6 @@
 import { useState } from "@odoo/owl";
 import { ConfirmationDialog, AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
-import { compute_price_force_price_include } from "@point_of_sale/app/models/utils/tax_utils";
+import { accountTaxHelpers } from "@account/helpers/account_tax";
 import { _t } from "@web/core/l10n/translation";
 
 export class FinancialSurchargePopup extends ConfirmationDialog {
@@ -13,12 +13,13 @@ export class FinancialSurchargePopup extends ConfirmationDialog {
         pos: Object,
     };
 
-    
+    // Función para crear la nota del cliente
     _createCustomerNote(installment) {
         const card_name = installment.card_id?.name || "Tarjeta desconocida";
         const installment_name = installment.name;
-        
-        return `Tarjeta: ${card_name}\nCuotas: ${installment_name}`;
+        const lote = this.state.lote || "No especificado";
+        const cupon = this.state.cupon || "No especificado";
+        return `Tarjeta: ${card_name}\nCuotas: ${installment_name}\nLote: ${lote}\nCupón: ${cupon}`;
     }
 
     async _confirm() {
@@ -31,56 +32,78 @@ export class FinancialSurchargePopup extends ConfirmationDialog {
         const surcharge_coefficient = instalments[this.state.selected_installment].surcharge_coefficient;
         const diff_amount = (this.state.raw_amount * surcharge_coefficient) - this.state.raw_amount;
 
-        
+        // Si no hay diferencia (es decir, no aplica recargo), finalizar el proceso y agregar la nota
         if (!diff_amount) {
-            this.props.line.set_payment_status("done");
-            await this._addNoteToLastLine();  
+            await this._addNoteToLastLine();
             return this.execButton(this.props.confirm);
         }
 
         const product_surcharge_id = this.props.pos.company.product_surcharge_id;
-        const new_price = compute_price_force_price_include(
-            product_surcharge_id.taxes_id,
-            diff_amount,
-            product_surcharge_id,
-            this.props.pos.config._product_default_values,
-            this.props.pos.company,
-            this.props.pos.currency,
-            this.props.pos.models
-        );
+
+        if (!product_surcharge_id) {
+            this._showMsg(_t("No surcharge product is configured. Please set it in POS settings."), _t("Configuration Error"));
+            return false;
+        }
+
+        // Calcular el price_unit correcto considerando impuestos incluidos y excluidos
+        const taxes = product_surcharge_id.product_tmpl_id?.taxes_id;
+        let new_price = diff_amount;
+        if (taxes && taxes.length > 0) {
+            const taxDetails = accountTaxHelpers.get_tax_details(
+                taxes,
+                diff_amount,
+                1.0,
+                {
+                    special_mode: "total_included",
+                    rounding_method: "round_globally",
+                }
+            );
+            new_price = taxDetails.total_excluded;
+            for (const taxData of taxDetails.taxes_data) {
+                if (taxData.tax.price_include) {
+                    new_price += taxData.tax_amount;
+                }
+            }
+        }
 
         const new_line = await this.props.pos.addLineToCurrentOrder({
-            product_id: this.props.pos.company.product_surcharge_id.id,
+            product_tmpl_id: product_surcharge_id.product_tmpl_id,
             qty: 1,
             price_unit: new_price,
             note: instalments[this.state.selected_installment].name,
         });
 
-        
-        this.props.line.amount = this.state.raw_amount + new_line.price_subtotal_incl;
-        this.props.line.set_payment_status("done");
+        if (!new_line) {
+            this._showMsg(_t("Could not add surcharge product to the order."), _t("Error"));
+            return false;
+        }
 
-        
-        await this._addNoteToLastLine();  
+        // Actualizamos el monto de la línea de pago usando el getter vivo `priceIncl`
+        // (price_subtotal_incl es un campo serializado que solo se asigna en setOrderPrices()
+        // justo antes de enviar al backend; para líneas nuevas su valor es siempre 0/undefined)
+        this.props.line.setAmount(this.state.raw_amount + new_line.priceIncl);
+
+        // Agregamos la nota al último producto de la orden
+        await this._addNoteToLastLine();
 
         return this.execButton(this.props.confirm);
     }
 
-    
+    // Función para agregar la nota al último producto de la orden
     async _addNoteToLastLine() {
-        
-        const orderlines = this.props.order.get_orderlines();
-        const last_line = orderlines.at(-1);  
+        // Obtenemos todas las líneas de la orden
+        const orderlines = this.props.order.getOrderlines();
+        const last_line = orderlines.at(-1);  // Accedemos a la última línea de la orden
 
         if (last_line) {
             const instalments = this.props.line.models['account.card.installment'].getAllBy('id');
             const installment = instalments[this.state.selected_installment];
 
-            
+            // Creamos la nota del cliente
             const customer_note = this._createCustomerNote(installment);
 
-            
-            last_line.set_customer_note(customer_note);
+            // Asignamos la nota al último producto de la orden
+            last_line.setCustomerNote(customer_note);
 
         }
     }
@@ -105,7 +128,8 @@ export class FinancialSurchargePopup extends ConfirmationDialog {
         this.state = useState({
             raw_amount: this.props.line.amount,
             selected_installment: "",
-            
+            lote: "",
+            cupon: "",
         });
     }
 

@@ -17,5 +17,5 @@ class PosPaymentMethod(models.Model):
         return super()._get_payment_terminal_selection() + [('financial_surcharge', 'Card financial surcharge')]
 
     @api.model
-    def _load_pos_data_fields(self, config_id):
-        return super()._load_pos_data_fields(config_id) + ['available_card_ids']
+    def _load_pos_data_fields(self, config):
+        return super()._load_pos_data_fields(config) + ['available_card_ids']
