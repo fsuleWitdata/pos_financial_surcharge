@@ -6,6 +6,18 @@
     <xpath expr="//p" position="replace">
       <div class="d-flex flex-column align-items-center justify-content-center">
         <p t-out="props.body" class="text-prewrap" style="font-weight: bold;"/>
+
+                <!-- NUEVOS CAMPOS -->
+        <div class="mt-2 w-100">
+          <label><strong>Lote:</strong></label>
+          <input type="text" t-model="state.lote" class="form-control"/>
+        </div>
+        <div class="mt-2 w-100">
+          <label><strong>Cupón:</strong></label>
+          <input type="text" t-model="state.cupon" class="form-control"/>
+        </div>
+
+                <!-- CAMPO EXISTENTE -->
         <div class="mt-1">
           <strong>Amount: </strong><t t-out="amount"/>
         </div>

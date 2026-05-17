@@ -13,12 +13,13 @@ export class FinancialSurchargePopup extends ConfirmationDialog {
         pos: Object,
     };
 
-    
+    // Función para crear la nota del cliente
     _createCustomerNote(installment) {
         const card_name = installment.card_id?.name || "Tarjeta desconocida";
         const installment_name = installment.name;
-        
-        return `Tarjeta: ${card_name}\nCuotas: ${installment_name}`;
+        const lote = this.state.lote || "No especificado";
+        const cupon = this.state.cupon || "No especificado";
+        return `Tarjeta: ${card_name}\nCuotas: ${installment_name}\nLote: ${lote}\nCupón: ${cupon}`;
     }
 
     async _confirm() {
@@ -31,10 +32,10 @@ export class FinancialSurchargePopup extends ConfirmationDialog {
         const surcharge_coefficient = instalments[this.state.selected_installment].surcharge_coefficient;
         const diff_amount = (this.state.raw_amount * surcharge_coefficient) - this.state.raw_amount;
 
-        
+        // Si no hay diferencia (es decir, no aplica recargo), finalizar el proceso y agregar la nota
         if (!diff_amount) {
             this.props.line.set_payment_status("done");
-            await this._addNoteToLastLine();  
+            await this._addNoteToLastLine();  // Asegurarse de agregar la nota al último producto
             return this.execButton(this.props.confirm);
         }
 
@@ -56,33 +57,33 @@ export class FinancialSurchargePopup extends ConfirmationDialog {
             note: instalments[this.state.selected_installment].name,
         });
 
-        
+        // Actualizamos el monto de la línea
         this.props.line.amount = this.state.raw_amount + new_line.price_subtotal_incl;
         this.props.line.set_payment_status("done");
 
-        
-        await this._addNoteToLastLine();  
+        // Agregamos la nota al último producto de la orden
+        await this._addNoteToLastLine();  // Asegurarse de agregar la nota al último producto
 
         return this.execButton(this.props.confirm);
     }
 
-    
+    // Función para agregar la nota al último producto de la orden
     async _addNoteToLastLine() {
-        
+        // Obtenemos todas las líneas de la orden
         const orderlines = this.props.order.get_orderlines();
-        const last_line = orderlines.at(-1);  
+        const last_line = orderlines.at(-1);  // Accedemos a la última línea de la orden
 
         if (last_line) {
             const instalments = this.props.line.models['account.card.installment'].getAllBy('id');
             const installment = instalments[this.state.selected_installment];
 
-            
+            // Creamos la nota del cliente
             const customer_note = this._createCustomerNote(installment);
 
-            
+            // Asignamos la nota al último producto de la orden
             last_line.set_customer_note(customer_note);
 
-        }
+        } 
     }
 
     static defaultProps = {
@@ -105,7 +106,8 @@ export class FinancialSurchargePopup extends ConfirmationDialog {
         this.state = useState({
             raw_amount: this.props.line.amount,
             selected_installment: "",
-            
+            lote: "",
+            cupon: "",
         });
     }
 
